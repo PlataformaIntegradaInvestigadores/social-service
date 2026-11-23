@@ -1,9 +1,11 @@
 """Integración con hatespeech-service: cliente, reglas locales, tarea de
 Celery, señales, serializers y endpoints de reporte/cola de revisión."""
 
+import hashlib
 from unittest.mock import MagicMock, patch
 
 import requests
+from django.core import signing
 from celery.exceptions import Retry
 from django.test import TestCase, override_settings
 from rest_framework import status
@@ -22,6 +24,7 @@ from apps.feeds.domain.entities.moderation import (
 # Necesario para que Django registre "feeds.Poll" (ver test_comment_views.py).
 from apps.feeds.domain.entities.poll import Poll  # noqa: F401
 from apps.feeds.domain.services import moderation_service as moderation
+from apps.shared.admin_token import ADMIN_TOKEN_SALT
 from apps.feeds.infrastructure.external.hatespeech_client import (
     HateSpeechClient,
     HateSpeechError,
@@ -32,11 +35,23 @@ IDENTITY_GET = "apps.custom_auth.identity_profile_client.requests.get"
 REQUEST = "apps.feeds.infrastructure.external.hatespeech_client.requests.request"
 HEALTH_GET = "apps.feeds.infrastructure.external.hatespeech_client.requests.get"
 CLIENT = "apps.feeds.infrastructure.api.v1.views.moderation_views.HateSpeechClient"
+ADMIN_USER = "centinela-admin"
+ADMIN_PASSWORD = "shared-secret"
+ADMIN_SECRET = "search-service-django-secret"
 ENABLED = override_settings(
     HATESPEECH_SERVICE_URL="http://hatespeech-service:8006",
     HATESPEECH_INTERNAL_API_KEY="k",
-    MODERATOR_USER_IDS={"mod1"},
+    ADMIN_CENTINELA=ADMIN_USER,
+    PASSWORD_CENTINELA=ADMIN_PASSWORD,
+    ADMIN_TOKEN_SECRET=ADMIN_SECRET,
 )
+
+
+def _admin_token():
+    fingerprint = hashlib.sha256(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).hexdigest()[:16]
+    return signing.dumps(
+        {"role": "admin", "fp": fingerprint}, key=ADMIN_SECRET, salt=ADMIN_TOKEN_SALT
+    )
 
 CLASSIFY_HIDDEN = {
     "case_id": 7,
@@ -202,16 +217,6 @@ class TestModerationService(TestCase):
         self.assertEqual(moderation.get_content("comment", comment.pk), comment)
         self.assertIsNone(moderation.get_content("otro", comment.pk))
 
-    @override_settings(MODERATOR_USER_IDS={"mod1"})
-    def test_is_moderator(self):
-        self.assertFalse(moderation.is_moderator(None))
-        self.assertFalse(moderation.is_moderator(IdentityPrincipal(id="u1")))
-        self.assertTrue(moderation.is_moderator(IdentityPrincipal(id="mod1")))
-        staff = IdentityPrincipal(id="u2", is_staff=True)
-        self.assertTrue(moderation.is_moderator(staff))
-        claim = IdentityPrincipal(id="u3", extra={"is_staff": True})
-        self.assertTrue(moderation.is_moderator(claim))
-
     def test_hidden_last(self):
         post = _post()
         oculto = _comment(post, content="oculto", visibility=Visibility.HIDDEN)
@@ -219,26 +224,18 @@ class TestModerationService(TestCase):
         ordered = list(moderation.hidden_last(Comment.objects.all(), "-created_at"))
         self.assertEqual(ordered, [visible, oculto])
 
-    @override_settings(MODERATOR_USER_IDS={"mod1"})
     def test_payload_y_redaccion(self):
         post = _post(visibility=Visibility.BLOCKED, p_hate=0.99, hate_label="odio")
         lector = IdentityPrincipal(id="u5")
         payload = moderation.moderation_payload(post, lector)
         self.assertIsNone(payload["p_hate"])
+        self.assertIsNone(payload["case_id"])
         self.assertTrue(payload["can_report"] and payload["is_blocked"])
         autor = moderation.moderation_payload(post, IdentityPrincipal(id="u1"))
         self.assertFalse(autor["can_report"])
-        mod = moderation.moderation_payload(post, IdentityPrincipal(id="mod1"))
-        self.assertEqual(mod["p_hate"], 0.99)
         self.assertEqual(
             moderation.redact_if_blocked(post, {"content": "x"}, lector)["content"],
             moderation.BLOCKED_PLACEHOLDER,
-        )
-        self.assertEqual(
-            moderation.redact_if_blocked(
-                post, {"content": "x"}, IdentityPrincipal(id="mod1")
-            )["content"],
-            "x",
         )
 
 
@@ -385,8 +382,8 @@ class ModerationApiTestCase(APITestCase):
         identity.start()
         self.addCleanup(identity.stop)
 
-    def as_moderator(self):
-        self.client.force_authenticate(user=IdentityPrincipal(id="mod1"))
+    def as_admin(self):
+        self.client.credentials(HTTP_X_ADMIN_TOKEN=_admin_token())
 
 
 class TestSerializersYOrden(ModerationApiTestCase):
@@ -473,12 +470,7 @@ class TestReportView(ModerationApiTestCase):
 
 
 class TestReviewQueueViews(ModerationApiTestCase):
-    def test_me(self):
-        self.assertFalse(self.client.get("/api/v1/moderation/me/").data["is_moderator"])
-        self.as_moderator()
-        self.assertTrue(self.client.get("/api/v1/moderation/me/").data["is_moderator"])
-
-    def test_cola_solo_moderadores(self):
+    def test_cola_solo_admin(self):
         response = self.client.get("/api/v1/moderation/review-queue/")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
@@ -491,7 +483,7 @@ class TestReviewQueueViews(ModerationApiTestCase):
                 {"id": 2, "content_type": "post", "content_id": "no-uuid"},
             ],
         }
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get(
             "/api/v1/moderation/review-queue/", {"reason": "reported", "limit": 5}
         )
@@ -506,7 +498,7 @@ class TestReviewQueueViews(ModerationApiTestCase):
 
     def test_cola_acepta_motivo_review_band(self):
         self.hs.review_queue.return_value = {"total": 0, "items": []}
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get(
             "/api/v1/moderation/review-queue/", {"reason": "review_band"}
         )
@@ -515,13 +507,13 @@ class TestReviewQueueViews(ModerationApiTestCase):
         self.assertEqual(params["reason"], "review_band")
 
     def test_cola_parametros_invalidos(self):
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get("/api/v1/moderation/review-queue/", {"limit": 0})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_cola_servicio_caido(self):
         self.hs.review_queue.side_effect = HateSpeechUnavailable("x")
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get("/api/v1/moderation/review-queue/")
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
 
@@ -531,13 +523,13 @@ class TestReviewQueueViews(ModerationApiTestCase):
             "content_type": "post",
             "content_id": str(self.post.id),
         }
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get("/api/v1/moderation/review-queue/9/")
         self.assertEqual(response.data["context"]["post_id"], str(self.post.id))
 
     def test_detalle_404(self):
         self.hs.review_case.side_effect = HateSpeechError(404, "Caso no encontrado")
-        self.as_moderator()
+        self.as_admin()
         response = self.client.get("/api/v1/moderation/review-queue/9/")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
@@ -554,7 +546,7 @@ class TestReviewQueueViews(ModerationApiTestCase):
             },
             "decision": {"decision": "approve"},
         }
-        self.as_moderator()
+        self.as_admin()
         response = self.client.post(
             "/api/v1/moderation/review-queue/9/decision/",
             {"decision": "approve", "notes": "ok"},
@@ -564,13 +556,13 @@ class TestReviewQueueViews(ModerationApiTestCase):
         self.post.refresh_from_db()
         self.assertEqual(self.post.visibility, Visibility.VISIBLE)
         self.assertEqual(self.post.review_status, ReviewStatus.RESOLVED)
-        self.assertEqual(self.hs.decide.call_args.kwargs["moderator_id"], "mod1")
+        self.assertEqual(self.hs.decide.call_args.kwargs["moderator_id"], ADMIN_USER)
 
     def test_decision_sobre_contenido_ajeno_a_social(self):
         self.hs.decide.return_value = {
             "case": {"id": 9, "content_type": "post", "content_id": "x"}
         }
-        self.as_moderator()
+        self.as_admin()
         response = self.client.post(
             "/api/v1/moderation/review-queue/9/decision/",
             {"decision": "block"},
@@ -579,7 +571,7 @@ class TestReviewQueueViews(ModerationApiTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_decision_invalida_y_servicio_caido(self):
-        self.as_moderator()
+        self.as_admin()
         bad = self.client.post(
             "/api/v1/moderation/review-queue/9/decision/", {"decision": "x"}
         )

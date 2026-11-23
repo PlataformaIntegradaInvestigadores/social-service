@@ -1,9 +1,10 @@
 """
 Endpoints de moderación expuestos al front.
 
-El front nunca llama a hatespeech-service: los reportes y la cola de revisión
-pasan por aquí, que añade la API key interna, el usuario que actúa y refleja
-el resultado en el post/comentario local.
+El front nunca llama a hatespeech-service. Los reportes los hace el usuario
+autenticado. La cola de revisión exige el mismo ``X-Admin-Token`` que el panel
+de administración (lo firma search-service). social-service lo comprueba y le
+pasa a hatespeech el usuario admin como quien decide.
 """
 
 import logging
@@ -15,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.feeds.domain.services import moderation_service as moderation
+from apps.shared.admin_token import IsCentinelaAdmin, admin_actor_id
 from apps.feeds.infrastructure.api.v1.serializers.moderation_serializers import (
     DecisionSerializer,
     ReportSerializer,
@@ -29,13 +31,6 @@ from apps.feeds.infrastructure.external.hatespeech_client import (
 logger = logging.getLogger(__name__)
 
 UNAVAILABLE_DETAIL = "El servicio de moderación no está disponible. Intenta más tarde."
-
-
-class IsModerator(permissions.BasePermission):
-    message = "Solo moderadores pueden acceder a la cola de revisión."
-
-    def has_permission(self, request, view):
-        return moderation.is_moderator(request.user)
 
 
 def _service_error(exc):
@@ -121,17 +116,8 @@ class ReportContentView(APIView):
         )
 
 
-class ModerationMeView(APIView):
-    """Indica al front si el usuario actual es moderador (para guard y menú)."""
-
-    permission_classes = [permissions.IsAuthenticated]
-
-    def get(self, request):
-        return Response({"is_moderator": moderation.is_moderator(request.user)})
-
-
 class ReviewQueueView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsModerator]
+    permission_classes = [IsCentinelaAdmin]
 
     def get(self, request):
         query = ReviewQueueQuerySerializer(data=request.query_params)
@@ -139,7 +125,7 @@ class ReviewQueueView(APIView):
         params = {k: v for k, v in query.validated_data.items() if v not in (None, "")}
         try:
             page = HateSpeechClient().review_queue(
-                moderator_id=request.user.id, params=params
+                moderator_id=admin_actor_id(), params=params
             )
         except (HateSpeechUnavailable, HateSpeechError) as exc:
             return _service_error(exc)
@@ -151,12 +137,12 @@ class ReviewQueueView(APIView):
 
 
 class ReviewCaseView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsModerator]
+    permission_classes = [IsCentinelaAdmin]
 
     def get(self, request, case_id):
         try:
             case = HateSpeechClient().review_case(
-                moderator_id=request.user.id, case_id=case_id
+                moderator_id=admin_actor_id(), case_id=case_id
             )
         except (HateSpeechUnavailable, HateSpeechError) as exc:
             return _service_error(exc)
@@ -167,14 +153,14 @@ class ReviewCaseView(APIView):
 
 
 class ReviewDecisionView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsModerator]
+    permission_classes = [IsCentinelaAdmin]
 
     def post(self, request, case_id):
         serializer = DecisionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             result = HateSpeechClient().decide(
-                moderator_id=request.user.id,
+                moderator_id=admin_actor_id(),
                 case_id=case_id,
                 decision=serializer.validated_data["decision"],
                 notes=serializer.validated_data.get("notes"),

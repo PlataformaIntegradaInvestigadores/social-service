@@ -2,7 +2,6 @@ from django.urls import path
 
 from apps.feeds.domain.services.moderation_service import COMMENT, POST
 from apps.feeds.infrastructure.api.v1.views.moderation_views import (
-    ModerationMeView,
     ReportContentView,
     ReviewCaseView,
     ReviewDecisionView,
@@ -20,7 +19,6 @@ urlpatterns = [
         ReportContentView.as_view(content_type=COMMENT),
         name="comment-report",
     ),
-    path("moderation/me/", ModerationMeView.as_view(), name="moderation-me"),
     path(
         "moderation/review-queue/",
         ReviewQueueView.as_view(),

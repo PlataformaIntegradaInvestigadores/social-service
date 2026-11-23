@@ -308,10 +308,9 @@ HATESPEECH_SERVICE_URL = os.getenv("HATESPEECH_SERVICE_URL", "").rstrip("/")
 HATESPEECH_INTERNAL_API_KEY = os.getenv("HATESPEECH_INTERNAL_API_KEY", "")
 HATESPEECH_TIMEOUT = float(os.getenv("HATESPEECH_TIMEOUT", "30"))
 HATESPEECH_EXPLAIN = os.getenv("HATESPEECH_EXPLAIN", "True").lower() in ("1", "true")
-# El JWT de identity-service aún no incluye is_staff: los moderadores se
-# declaran aquí (ids de identity separados por coma) además del claim opcional.
-MODERATOR_USER_IDS = {
-    item.strip()
-    for item in os.getenv("MODERATOR_USER_IDS", "").split(",")
-    if item.strip()
-}
+# Misma clave compartida y mismo secreto con los que search-service firma
+# X-Admin-Token (DJANGO_SECRET_KEY de ese servicio). No es el SECRET_KEY de social.
+ADMIN_CENTINELA = os.getenv("ADMIN_CENTINELA", "")
+PASSWORD_CENTINELA = os.getenv("PASSWORD_CENTINELA", "")
+ADMIN_TOKEN_SECRET = os.getenv("ADMIN_TOKEN_SECRET", "")
+ADMIN_TOKEN_MAX_AGE_SECONDS = os.getenv("ADMIN_TOKEN_MAX_AGE_SECONDS", "")

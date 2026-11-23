@@ -7,7 +7,6 @@ comentarios para poder ordenar, ocultar y serializar sin llamarle en cada
 lectura.
 """
 
-from django.conf import settings
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 
@@ -38,20 +37,6 @@ def get_content(content_type, content_id):
     if model is None:
         return None
     return model.objects.filter(pk=content_id).first()
-
-
-def is_moderator(user) -> bool:
-    """Moderador = is_staff. identity-service todavía no emite is_staff en el
-    JWT, así que también se acepta el claim crudo y la lista
-    MODERATOR_USER_IDS del entorno."""
-    if not user or not getattr(user, "is_authenticated", False):
-        return False
-    if getattr(user, "is_staff", False):
-        return True
-    extra = getattr(user, "extra", None) or {}
-    if extra.get("is_staff") is True:
-        return True
-    return str(getattr(user, "id", "")) in settings.MODERATOR_USER_IDS
 
 
 def _common_fields(data) -> dict:
@@ -116,7 +101,6 @@ def hidden_last(queryset, *ordering):
 
 
 def moderation_payload(obj, viewer=None) -> dict:
-    moderator = is_moderator(viewer)
     viewer_id = str(getattr(viewer, "id", "")) if viewer else ""
     authenticated = bool(viewer and getattr(viewer, "is_authenticated", False))
     return {
@@ -129,14 +113,14 @@ def moderation_payload(obj, viewer=None) -> dict:
         "reasons": list(obj.moderation_reasons or []),
         "report_count": obj.report_count,
         "can_report": authenticated and viewer_id != str(obj.author_identity_id),
-        # p(odio) solo para moderadores: al resto le basta la advertencia.
-        "p_hate": obj.p_hate if moderator else None,
-        "label": (obj.hate_label or None) if moderator else None,
-        "case_id": obj.moderation_case_id if moderator else None,
+        # p(odio) y el caso viven en la cola de admin, no en el feed.
+        "p_hate": None,
+        "label": None,
+        "case_id": None,
     }
 
 
 def redact_if_blocked(obj, data, viewer=None) -> dict:
-    if obj.is_blocked and not is_moderator(viewer):
+    if obj.is_blocked:
         data["content"] = BLOCKED_PLACEHOLDER
     return data
