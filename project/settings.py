@@ -1,6 +1,7 @@
 import os
 from datetime import timedelta
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()  # Carga las variables de entorno del archivo .env
@@ -28,8 +29,14 @@ JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", SECRET_KEY)
 DEBUG = os.getenv("DEBUG") == "True"
 
 ALLOWED_HOSTS = [
-    host.strip() for host in os.getenv("ALLOWED_HOSTS", "*").split(",") if host.strip()
+    host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
 ]
+if not ALLOWED_HOSTS:
+    # Accepting any Host header is only for local work: a deployment that forgets the
+    # variable must not start answering for every hostname.
+    if not DEBUG:
+        raise ImproperlyConfigured("ALLOWED_HOSTS must be set when DEBUG is off.")
+    ALLOWED_HOSTS = ["*"]
 
 
 # Application definition
@@ -228,34 +235,39 @@ CHANNEL_LAYERS = {
     },
 }
 
+# Verbose request/SQL logging is only useful while debugging; at INFO the console
+# stays readable and does not log every query (and its parameters) in staging.
+LOG_LEVEL = "DEBUG" if DEBUG else "INFO"
+DB_LOG_LEVEL = "DEBUG" if DEBUG else "WARNING"
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {
         "console": {
-            "level": "DEBUG",
+            "level": LOG_LEVEL,
             "class": "logging.StreamHandler",
         },
     },
     "loggers": {
         "django": {
             "handlers": ["console"],
-            "level": "DEBUG",
+            "level": LOG_LEVEL,
             "propagate": True,
         },
         "django.request": {
             "handlers": ["console"],
-            "level": "DEBUG",
+            "level": LOG_LEVEL,
             "propagate": False,
         },
         "django.db.backends": {
             "handlers": ["console"],
-            "level": "DEBUG",
+            "level": DB_LOG_LEVEL,
             "propagate": False,
         },
         "apps.custom_auth": {
             "handlers": ["console"],
-            "level": "DEBUG",
+            "level": LOG_LEVEL,
             "propagate": True,
         },
     },
