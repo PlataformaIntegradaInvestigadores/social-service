@@ -5,8 +5,8 @@ import hashlib
 from unittest.mock import MagicMock, patch
 
 import requests
-from django.core import signing
 from celery.exceptions import Retry
+from django.core import signing
 from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
@@ -24,12 +24,12 @@ from apps.feeds.domain.entities.moderation import (
 # Necesario para que Django registre "feeds.Poll" (ver test_comment_views.py).
 from apps.feeds.domain.entities.poll import Poll  # noqa: F401
 from apps.feeds.domain.services import moderation_service as moderation
-from apps.shared.admin_token import ADMIN_TOKEN_SALT
 from apps.feeds.infrastructure.external.hatespeech_client import (
     HateSpeechClient,
     HateSpeechError,
     HateSpeechUnavailable,
 )
+from apps.shared.admin_token import ADMIN_TOKEN_SALT
 
 IDENTITY_GET = "apps.custom_auth.identity_profile_client.requests.get"
 REQUEST = "apps.feeds.infrastructure.external.hatespeech_client.requests.request"
@@ -48,10 +48,13 @@ ENABLED = override_settings(
 
 
 def _admin_token():
-    fingerprint = hashlib.sha256(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).hexdigest()[:16]
+    fingerprint = hashlib.sha256(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).hexdigest()[
+        :16
+    ]
     return signing.dumps(
         {"role": "admin", "fp": fingerprint}, key=ADMIN_SECRET, salt=ADMIN_TOKEN_SALT
     )
+
 
 CLASSIFY_HIDDEN = {
     "case_id": 7,

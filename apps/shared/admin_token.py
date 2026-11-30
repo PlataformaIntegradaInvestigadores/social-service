@@ -28,7 +28,9 @@ def admin_token_max_age() -> int:
     raw = getattr(settings, "ADMIN_TOKEN_MAX_AGE_SECONDS", "") or os.environ.get(
         "ADMIN_TOKEN_MAX_AGE_SECONDS", ""
     )
-    return int(raw) if str(raw).isdigit() and int(raw) > 0 else ADMIN_TOKEN_DEFAULT_MAX_AGE
+    return (
+        int(raw) if str(raw).isdigit() and int(raw) > 0 else ADMIN_TOKEN_DEFAULT_MAX_AGE
+    )
 
 
 def _credentials_fingerprint() -> str | None:

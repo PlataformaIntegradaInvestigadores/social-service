@@ -16,7 +16,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.feeds.domain.services import moderation_service as moderation
-from apps.shared.admin_token import IsCentinelaAdmin, admin_actor_id
 from apps.feeds.infrastructure.api.v1.serializers.moderation_serializers import (
     DecisionSerializer,
     ReportSerializer,
@@ -27,6 +26,7 @@ from apps.feeds.infrastructure.external.hatespeech_client import (
     HateSpeechError,
     HateSpeechUnavailable,
 )
+from apps.shared.admin_token import IsCentinelaAdmin, admin_actor_id
 
 logger = logging.getLogger(__name__)
 
