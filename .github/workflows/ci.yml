@@ -210,6 +210,12 @@ jobs:
           cd /opt/centinela
           docker compose up -d --build --no-deps social-service social-worker social-beat
 
+      - name: Ejecutar migraciones
+        run: |
+          sleep 10
+          cd /opt/centinela
+          docker compose exec -T social-service python manage.py migrate --no-input
+
       - name: Health check
         run: |
           sleep 15
