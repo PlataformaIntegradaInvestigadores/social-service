@@ -300,3 +300,17 @@ PROFILE_SYNC_INTERNAL_TOKEN = os.getenv("PROFILE_SYNC_INTERNAL_TOKEN", "")
 PROFILE_IDENTITY_BASE_URL = os.getenv(
     "PROFILE_IDENTITY_BASE_URL", "http://identity-service:8002"
 )
+
+# Moderación de discurso de odio (hatespeech-service).
+# Vacío = integración desactivada: no se encolan clasificaciones y los
+# endpoints de reporte/revisión responden 503.
+HATESPEECH_SERVICE_URL = os.getenv("HATESPEECH_SERVICE_URL", "").rstrip("/")
+HATESPEECH_INTERNAL_API_KEY = os.getenv("HATESPEECH_INTERNAL_API_KEY", "")
+HATESPEECH_TIMEOUT = float(os.getenv("HATESPEECH_TIMEOUT", "30"))
+HATESPEECH_EXPLAIN = os.getenv("HATESPEECH_EXPLAIN", "True").lower() in ("1", "true")
+# Misma clave compartida y mismo secreto con los que search-service firma
+# X-Admin-Token (DJANGO_SECRET_KEY de ese servicio). No es el SECRET_KEY de social.
+ADMIN_CENTINELA = os.getenv("ADMIN_CENTINELA", "")
+PASSWORD_CENTINELA = os.getenv("PASSWORD_CENTINELA", "")
+ADMIN_TOKEN_SECRET = os.getenv("ADMIN_TOKEN_SECRET", "")
+ADMIN_TOKEN_MAX_AGE_SECONDS = os.getenv("ADMIN_TOKEN_MAX_AGE_SECONDS", "")
